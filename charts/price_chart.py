@@ -39,17 +39,24 @@ def build_price_chart(prices: pd.DataFrame) -> go.Figure:
 		title="Price History",
 	)
 	fig.update_traces(
-		hovertemplate="Date: %{x|%Y-%m-%d}<br>Stock: %{fullData.name}<br>Price: ₹%{y:,.2f}<extra></extra>"
+		hovertemplate="Date: %{x|%Y-%m-%d}<br>Stock: %{fullData.name}<br>Price: ₹%{y}<extra></extra>"
 	)
 	fig.update_layout(
 		xaxis_title="Date",
 		yaxis_title="Price (₹)",
-		plot_bgcolor="white",
-		paper_bgcolor="white",
-		font=dict(family="Inter, sans-serif", color="#1a1a2e"),
+		plot_bgcolor="rgba(0,0,0,0)",
+		paper_bgcolor="rgba(0,0,0,0)",
+		font=dict(family="Inter, sans-serif"),
 		margin=dict(l=20, r=20, t=40, b=20),
-		legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+		legend=dict(
+			orientation="h",
+			yanchor="bottom",
+			y=1.02,
+			xanchor="right",
+			x=1,
+			bgcolor="rgba(0,0,0,0)",
+		),
 	)
-	fig.update_xaxes(showgrid=True, gridcolor="#f0f0f0", showline=False, tickfont=dict(size=11))
-	fig.update_yaxes(showgrid=True, gridcolor="#f0f0f0", showline=False, tickfont=dict(size=11))
+	fig.update_xaxes(showgrid=True, gridcolor="rgba(128,128,128,0.15)", showline=False, zeroline=False, tickfont=dict(size=11))
+	fig.update_yaxes(showgrid=True, gridcolor="rgba(128,128,128,0.15)", showline=False, zeroline=False, tickfont=dict(size=11))
 	return fig

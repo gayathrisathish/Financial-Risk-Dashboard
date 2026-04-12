@@ -11,6 +11,8 @@ from matplotlib.figure import Figure
 def build_heatmap(correlation: pd.DataFrame) -> Figure:
 	"""Build a seaborn correlation heatmap figure."""
 	fig, ax = plt.subplots(figsize=(7, 5))
+	fig.patch.set_alpha(0)
+	ax.set_facecolor((0, 0, 0, 0))
 
 	if correlation.empty:
 		ax.set_title("Correlation Heatmap")
