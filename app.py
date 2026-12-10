@@ -45,6 +45,7 @@ from risk.metrics import (
     get_optimised_weights,
     calculate_max_drawdown,
     calculate_portfolio_equity_curve,
+    calculate_returns_drawdown,
     calculate_portfolio_summary,
     forecast_portfolio_volatility,
     get_garch_plain_english,
@@ -816,12 +817,9 @@ if run_analysis:
         prices_df_filtered,
         benchmark_ticker=benchmark_ticker,
     )
-    if not portfolio_value.empty:
-        rolling_peak = portfolio_value.cummax()
-        drawdown_series = (portfolio_value - rolling_peak) / rolling_peak
-        portfolio_drawdown = float(abs(drawdown_series.min()))
-    else:
-        portfolio_drawdown = float("nan")
+    # Drawdown comes from portfolio returns, not the rupee value curve: buying
+    # or selling shares changes the value too, and a sale is not a loss.
+    portfolio_drawdown = calculate_returns_drawdown(portfolio_returns)
 
     risklens_score, risklens_verdict = calculate_risklens_score(
         volatility=portfolio_volatility,

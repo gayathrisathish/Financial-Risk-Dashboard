@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Any
 from urllib.parse import quote_plus
@@ -230,10 +231,16 @@ def fetch_news_headlines(ticker: str, max_headlines: int = 10) -> list[dict]:
     return []
 
 
+def _count_keywords(words: list[str], text: str) -> int:
+    # Whole words plus simple endings (gain, gains, gained), so "against" or
+    # "enterprise" don't count as "gain" or "rise".
+    return sum(1 for word in words if re.search(rf"\b{word}(s|es|ed|d|ing)?\b", text))
+
+
 def _keyword_sentiment(text: str) -> dict:
     text_l = str(text or "").lower()
-    pos_count = sum(1 for word in POSITIVE_WORDS if word in text_l)
-    neg_count = sum(1 for word in NEGATIVE_WORDS if word in text_l)
+    pos_count = _count_keywords(POSITIVE_WORDS, text_l)
+    neg_count = _count_keywords(NEGATIVE_WORDS, text_l)
 
     total = pos_count + neg_count
     if total == 0:

@@ -22,10 +22,30 @@ Generate HTML coverage report:
 
 import sys
 import os
+import socket
 import pytest
 import pandas as pd
 import numpy as np
 from datetime import datetime, timedelta
+
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+@pytest.fixture(autouse=True)
+def _no_internet(monkeypatch):
+    """Fail fast on any real network call so tests never hang on yfinance or news feeds.
+
+    Local connections (e.g. the Redis test on 127.0.0.1) are still allowed.
+    """
+    real_getaddrinfo = socket.getaddrinfo
+
+    def guarded_getaddrinfo(host, *args, **kwargs):
+        if host not in _LOCAL_HOSTS:
+            raise OSError(f"Network access blocked in tests: {host}")
+        return real_getaddrinfo(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", guarded_getaddrinfo)
+
 
 # Add api directory to path so tests can import the FastAPI app as `main`
 api_path = os.path.join(os.path.dirname(__file__), '..', 'api')
