@@ -45,12 +45,43 @@ def calculate_volatility(returns: pd.DataFrame, benchmark_ticker: str = BENCHMAR
 	return stock_returns.std() * np.sqrt(TRADING_DAYS)
 
 
+def _align_weights(weights, tickers: list[str]) -> pd.Series:
+	"""Turn weights (Series, dict, list or array) into a normalised Series indexed by tickers.
+
+	A plain list/array is matched to tickers by position. Missing or non-positive
+	weights fall back to an equal-weight portfolio.
+	"""
+	if weights is None:
+		w = pd.Series(1.0, index=tickers)
+	elif isinstance(weights, pd.Series):
+		w = weights.astype(float).reindex(tickers)
+	elif isinstance(weights, dict):
+		w = pd.Series(weights, dtype=float).reindex(tickers)
+	else:
+		values = np.asarray(weights, dtype=float).ravel()
+		if values.size != len(tickers):
+			raise ValueError(
+				f"Got {values.size} weights for {len(tickers)} tickers; pass a Series or dict to match by name."
+			)
+		w = pd.Series(values, index=tickers)
+
+	w = w.fillna(0.0)
+	if w.sum() <= 0:
+		return pd.Series(1.0 / len(tickers), index=tickers)
+	return w / w.sum()
+
+
 def calculate_var(
 	returns: pd.DataFrame,
 	confidence: float = 0.95,
 	benchmark_ticker: str = BENCHMARK_TICKER,
+	weights=None,
 ) -> float:
-	"""Historical VaR for equally weighted portfolio as positive loss percentage."""
+	"""1-day historical VaR of the portfolio as a positive loss fraction.
+
+	Uses the given portfolio weights; with no weights it assumes an
+	equal-weight portfolio.
+	"""
 	if returns.empty:
 		return float("nan")
 
@@ -58,7 +89,10 @@ def calculate_var(
 	if stock_returns.empty:
 		return float("nan")
 
-	portfolio_returns = stock_returns.mean(axis=1)
+	w = _align_weights(weights, list(stock_returns.columns))
+	portfolio_returns = stock_returns.mul(w, axis=1).sum(axis=1, min_count=1).dropna()
+	if portfolio_returns.empty:
+		return float("nan")
 	loss_quantile = portfolio_returns.quantile(1 - confidence)
 	return float(max(0.0, -loss_quantile))
 
@@ -713,12 +747,13 @@ def calculate_monte_carlo_var(
 	if stock_returns.empty:
 		return {"var_pct": float("nan"), "var_inr": float("nan"), "simulated_returns": np.array([])}
 
-	if isinstance(weights, pd.Series):
-		w = weights.astype(float).copy()
+	if isinstance(weights, (pd.Series, dict)):
+		named = pd.Series(weights, dtype=float)
+		common_tickers = [ticker for ticker in named.index if ticker in stock_returns.columns]
 	else:
-		w = pd.Series(weights, dtype=float)
-
-	common_tickers = [ticker for ticker in w.index if ticker in stock_returns.columns]
+		# Positional weights line up with the stock columns.
+		named = weights
+		common_tickers = list(stock_returns.columns)
 	if not common_tickers:
 		return {"var_pct": float("nan"), "var_inr": float("nan"), "simulated_returns": np.array([])}
 
@@ -726,11 +761,7 @@ def calculate_monte_carlo_var(
 	if aligned.empty:
 		return {"var_pct": float("nan"), "var_inr": float("nan"), "simulated_returns": np.array([])}
 
-	w = w.reindex(common_tickers).fillna(0.0)
-	if w.sum() <= 0:
-		w = pd.Series(1.0 / len(common_tickers), index=common_tickers)
-	else:
-		w = w / w.sum()
+	w = _align_weights(named, common_tickers)
 
 	mu = aligned.mean().to_numpy()
 	cov = aligned.cov().to_numpy()
@@ -738,12 +769,11 @@ def calculate_monte_carlo_var(
 	if horizon < 1:
 		horizon = 1
 
-	simulated_paths = np.random.multivariate_normal(mu, cov, int(simulations))
-	portfolio_daily = simulated_paths @ w.to_numpy()
-	if horizon > 1:
-		portfolio_horizon = np.power(1 + portfolio_daily, horizon) - 1
-	else:
-		portfolio_horizon = portfolio_daily
+	# An h-day return is the sum of h independent daily draws, so its mean and
+	# covariance both scale with h (square-root-of-time rule for volatility).
+	horizon = int(horizon)
+	simulated_paths = np.random.multivariate_normal(mu * horizon, cov * horizon, int(simulations))
+	portfolio_horizon = simulated_paths @ w.to_numpy()
 
 	cutoff = np.percentile(portfolio_horizon, (1 - confidence) * 100)
 	var_pct = float(max(0.0, -cutoff))
@@ -1020,15 +1050,7 @@ def forecast_portfolio_volatility(returns_df, weights, horizon=5):
 	if not tickers:
 		return None
 
-	if isinstance(weights, pd.Series):
-		w = weights.astype(float).reindex(tickers).fillna(0.0)
-	else:
-		w = pd.Series(weights, dtype=float).reindex(tickers).fillna(0.0)
-
-	if w.sum() <= 0:
-		w = pd.Series(1.0 / len(tickers), index=tickers)
-	else:
-		w = w / w.sum()
+	w = _align_weights(weights, tickers)
 
 	per_stock = {}
 	for ticker in tickers:
@@ -1361,8 +1383,9 @@ def calculate_alpha(
 	ann_market_return = market_ret.mean() * TRADING_DAYS
 	
 	# Calculate beta
-	covariance = np.cov(port_ret.values, market_ret.values)[0][1]
-	market_variance = np.var(market_ret.values)
+	# Sample covariance and sample variance (both ddof=1) so beta is consistent.
+	covariance = np.cov(port_ret.values, market_ret.values, ddof=1)[0][1]
+	market_variance = np.var(market_ret.values, ddof=1)
 	
 	if market_variance == 0:
 		beta = 1.0
