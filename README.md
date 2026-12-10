@@ -110,13 +110,13 @@ pytest
 pytest --cov=risk --cov=data --cov=api --cov=utils --cov-report=term
 ```
 
-176 tests run fully offline in about 5 seconds (network access is blocked inside the test run, and market data is mocked). Coverage of `risk/`, `data/`, `api/` and `utils/` is 82%. The Streamlit UI code in `app.py` and `charts/` isn't unit tested.
+180 tests run fully offline in a few seconds (network access is blocked inside the test run, and market data is mocked). The 4 FinBERT tests are skipped if `torch` isn't installed. Coverage of `risk/`, `data/`, `api/` and `utils/` is 82%. The Streamlit UI code in `app.py` and `charts/` isn't unit tested.
 
 ## Performance
 
-`python scripts/benchmark.py` times the main computations on synthetic data. On a 2-core cloud VM:
+`python scripts/benchmark.py` times the main computations on synthetic data. On an Apple Silicon MacBook:
 
-- Monte Carlo VaR (10,000 simulations, 3 years of data): about 4 ms for 4 stocks, 8 ms for 25
-- `POST /analyse` with market data mocked: about 16 ms, or 4 ms from the Redis cache
+- Monte Carlo VaR (10,000 simulations, 3 years of data): about 1.2 ms for 4 stocks, 3.5 ms for 25
+- `POST /analyse` with market data mocked: about 5 ms, or 1 ms from the Redis cache
 
 Real requests also include the yfinance download, which depends on your network.
