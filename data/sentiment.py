@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Any
 from urllib.parse import quote_plus
@@ -230,10 +231,16 @@ def fetch_news_headlines(ticker: str, max_headlines: int = 10) -> list[dict]:
     return []
 
 
+def _count_keywords(words: list[str], text: str) -> int:
+    # Whole words plus simple endings (gain, gains, gained), so "against" or
+    # "enterprise" don't count as "gain" or "rise".
+    return sum(1 for word in words if re.search(rf"\b{word}(s|es|ed|d|ing)?\b", text))
+
+
 def _keyword_sentiment(text: str) -> dict:
     text_l = str(text or "").lower()
-    pos_count = sum(1 for word in POSITIVE_WORDS if word in text_l)
-    neg_count = sum(1 for word in NEGATIVE_WORDS if word in text_l)
+    pos_count = _count_keywords(POSITIVE_WORDS, text_l)
+    neg_count = _count_keywords(NEGATIVE_WORDS, text_l)
 
     total = pos_count + neg_count
     if total == 0:
@@ -330,7 +337,12 @@ def analyse_stock_sentiment(ticker: str, max_headlines: int = 10) -> dict:
 
 
 def get_combined_signal(sentiment_results: dict, garch_results: dict | None) -> list[str]:
-    """Return combined alerts where negative sentiment aligns with rising GARCH volatility."""
+    """Flag stocks where negative news lines up with volatility picking up.
+
+    A stock is flagged when its FinBERT label is "negative" AND its GARCH
+    forecast is "elevated", i.e. above both its recent 1-month realised
+    volatility and its long-run level (see risk.metrics.forecast_volatility).
+    """
     if not sentiment_results or not garch_results:
         return []
 
@@ -359,11 +371,22 @@ def get_combined_signal(sentiment_results: dict, garch_results: dict | None) -> 
         if not isinstance(garch_data, dict):
             continue
 
-        if str(garch_data.get("vol_trend", "")).lower() == "increasing":
-            alerts.append(
-                f"{ticker} — negative news sentiment combined with rising forecasted volatility. "
-                "This dual signal warrants immediate attention."
+        if str(garch_data.get("vol_signal", "")).lower() != "elevated":
+            continue
+
+        forecast = garch_data.get("forecast_avg_vol")
+        recent = garch_data.get("recent_realised_vol")
+        if isinstance(forecast, (int, float)) and isinstance(recent, (int, float)):
+            detail = (
+                f"forecast volatility of {forecast * 100:.1f}% is above the last month's "
+                f"{recent * 100:.1f}%"
             )
+        else:
+            detail = "forecast volatility is above its recent level"
+
+        alerts.append(
+            f"{ticker} — negative news sentiment and {detail}. Worth a closer look."
+        )
 
     return alerts
 

@@ -10,6 +10,7 @@ from typing import List
 import pandas as pd
 
 from models import Holding
+from utils.helpers import map_name_to_symbol
 
 
 def _norm(text: str) -> str:
@@ -95,7 +96,8 @@ def parse_groww_csv_to_holdings(file_bytes: bytes) -> List[Holding]:
 
         holdings.append(
             Holding(
-                ticker=ticker,
+                # Groww exports plain names (e.g. RELIANCE); yfinance needs RELIANCE.NS.
+                ticker=map_name_to_symbol(ticker) or ticker,
                 quantity=float(net_qty),
                 buy_price=float(avg_buy_price),
                 buy_date=buy_date,
