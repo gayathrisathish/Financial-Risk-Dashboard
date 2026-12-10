@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import pandas as pd
 from pydantic import BaseModel
 from fastapi import APIRouter, HTTPException
 
 from services import data as data_service
-from services import metrics as metrics_service
 
 
 class AlphaRequest(BaseModel):
@@ -17,6 +17,7 @@ class AlphaRequest(BaseModel):
 	start_date: str
 	end_date: str
 	risk_free_rate: float = 0.065
+	benchmark: str = "^NSEI"
 
 
 router = APIRouter(tags=["alpha"], prefix="/v1/portfolio")
@@ -34,9 +35,15 @@ def get_portfolio_alpha(request: AlphaRequest):
 			detail="Tickers and weights must have the same length"
 		)
 
+	if any(w < 0 for w in request.weights) or sum(request.weights) <= 0:
+		raise HTTPException(
+			status_code=400,
+			detail="Weights must be non-negative and add up to more than zero"
+		)
+
 	try:
 		# Fetch price data including benchmark
-		benchmark_ticker = "^NSEI"  # Default to Nifty 50
+		benchmark_ticker = request.benchmark
 		all_tickers = request.tickers + [benchmark_ticker]
 		
 		prices = data_service.get_price_data(
@@ -56,9 +63,16 @@ def get_portfolio_alpha(request: AlphaRequest):
 			calculate_benchmark_return,
 		)
 		
+		missing = [t for t in all_tickers if t not in prices.columns]
+		if missing:
+			raise ValueError(f"No price history for: {', '.join(missing)}")
+
 		returns = calculate_returns(prices)
-		
-		portfolio_returns = returns[request.tickers].mean(axis=1)
+
+		# Weighted portfolio returns (weights are normalised to sum to 1).
+		weights = pd.Series(request.weights, index=request.tickers, dtype=float)
+		weights = weights / weights.sum()
+		portfolio_returns = returns[request.tickers].mul(weights, axis=1).sum(axis=1, min_count=1).dropna()
 		market_returns = returns[benchmark_ticker]
 		
 		alpha = calculate_alpha(
@@ -68,9 +82,9 @@ def get_portfolio_alpha(request: AlphaRequest):
 		)
 		
 		portfolio_ret = calculate_portfolio_return(
-			prices, request.weights, request.tickers
+			prices, weights.to_numpy(), request.tickers
 		)
-		
+
 		benchmark_ret = calculate_benchmark_return(prices, benchmark_ticker)
 		
 		return {
@@ -78,6 +92,8 @@ def get_portfolio_alpha(request: AlphaRequest):
 			"portfolio_return": portfolio_ret,
 			"benchmark_return": benchmark_ret,
 		}
+	except HTTPException:
+		raise
 	except Exception as exc:
 		raise HTTPException(
 			status_code=500,

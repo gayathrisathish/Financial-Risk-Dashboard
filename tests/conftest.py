@@ -26,16 +26,11 @@ import pytest
 import pandas as pd
 import numpy as np
 from datetime import datetime, timedelta
-from unittest.mock import MagicMock
 
-# Add api directory to path for relative imports to work
+# Add api directory to path so tests can import the FastAPI app as `main`
 api_path = os.path.join(os.path.dirname(__file__), '..', 'api')
 if api_path not in sys.path:
     sys.path.insert(0, api_path)
-
-# Mock cache module before FastAPI imports
-sys.modules['cache'] = MagicMock()
-sys.modules['cache.redis_client'] = MagicMock()
 
 
 @pytest.fixture

@@ -2,6 +2,16 @@
 
 from __future__ import annotations
 
+import os
+import sys
+
+# The shared risk engine (risk/, data/, utils/) lives one level above api/.
+# Put that folder on the path so `uvicorn main:app` works from api/ locally.
+# In Docker the same packages are copied next to api/ and found via PYTHONPATH.
+_REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if os.path.isdir(os.path.join(_REPO_ROOT, "risk")) and _REPO_ROOT not in sys.path:
+    sys.path.append(_REPO_ROOT)
+
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 

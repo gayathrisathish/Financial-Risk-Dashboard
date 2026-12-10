@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from models import Holding, RiskReport
+from risk.metrics import calculate_risklens_score
 
 
 BENCHMARK_TICKER = "^NSEI"
@@ -39,70 +40,6 @@ def _portfolio_returns(returns_df: pd.DataFrame, weights: pd.Series) -> pd.Serie
     else:
         w = w / w.sum()
     return stock_returns[common].mul(w, axis=1).sum(axis=1, min_count=1).dropna()
-
-
-def _subscore_volatility(vol: float) -> float:
-    if np.isnan(vol):
-        return 0.0
-    if vol < 0.15:
-        return 20.0
-    if vol <= 0.25:
-        return 15.0
-    if vol <= 0.35:
-        return 10.0
-    if vol <= 0.50:
-        return 5.0
-    return 0.0
-
-
-def _subscore_var(var95: float) -> float:
-    if np.isnan(var95):
-        return 0.0
-    if var95 < 0.01:
-        return 20.0
-    if var95 <= 0.02:
-        return 15.0
-    if var95 <= 0.03:
-        return 10.0
-    if var95 <= 0.05:
-        return 5.0
-    return 0.0
-
-
-def _subscore_beta(beta: float) -> float:
-    if np.isnan(beta):
-        return 0.0
-    if beta < 0.5:
-        return 20.0
-    if beta <= 0.8:
-        return 15.0
-    if beta <= 1.0:
-        return 12.0
-    if beta <= 1.3:
-        return 8.0
-    if beta <= 1.6:
-        return 5.0
-    return 0.0
-
-
-def _subscore_drawdown(dd: float) -> float:
-    if np.isnan(dd):
-        return 0.0
-    if dd < 0.10:
-        return 20.0
-    if dd <= 0.20:
-        return 15.0
-    if dd <= 0.30:
-        return 10.0
-    if dd <= 0.50:
-        return 5.0
-    return 0.0
-
-
-def _subscore_diversification(div_score: float) -> float:
-    if np.isnan(div_score):
-        return 0.0
-    return float(max(0.0, min(20.0, div_score / 5.0)))
 
 
 def _verdict(score: float) -> str:
@@ -198,14 +135,15 @@ def calculate_risk_report(
         avg_pairwise_corr = float(upper.mean()) if not upper.empty else 1.0
     diversification_score = float(max(0.0, min(100.0, round((1.0 - avg_pairwise_corr) * 100.0))))
 
-    risklens_score = (
-        _subscore_volatility(volatility)
-        + _subscore_var(historical_var)
-        + _subscore_beta(beta)
-        + _subscore_drawdown(max_drawdown)
-        + _subscore_diversification(diversification_score)
+    # Same scoring function the Streamlit app uses, so both give the same score.
+    risklens_score, _ = calculate_risklens_score(
+        volatility=volatility,
+        var=historical_var,
+        beta=beta,
+        max_drawdown=max_drawdown,
+        diversification_score=diversification_score,
     )
-    risklens_score = float(max(0.0, min(100.0, round(risklens_score, 2))))
+    risklens_score = float(risklens_score)
 
     correlation_matrix = (
         corr.fillna(0.0).to_dict(orient="index")
