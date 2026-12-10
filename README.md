@@ -1,233 +1,122 @@
-# RiskLens: Portfolio Risk Analysis Engine
+# RiskLens
 
-RiskLens is a comprehensive portfolio risk analysis and backtesting platform that integrates real-time market data, statistical risk modeling, and interactive visualization. The system is designed for quantitative analysis of equity portfolios with support for scenario analysis, stress testing, and sentiment analysis.
+A portfolio risk dashboard for Indian retail investors. Enter a few NSE tickers or upload your Groww transaction history, and RiskLens shows how risky the portfolio is, how it would have held up in past crashes, what the news is saying, and how the weights could be rebalanced.
 
-## Overview
+It also supports US stocks against the S&P 500.
 
-RiskLens is architected as a distributed microservices application with the following components:
+## What it does
 
-- **Backend API** (`api/`): FastAPI REST service exposing risk computation, data fetching, and portfolio analysis endpoints
-- **Frontend UI** (`frontend/`): Streamlit-based interactive web application for portfolio visualization and analysis
-- **Data Layer** (`data/`): Market data fetching, CSV parsing, and sentiment analysis
-- **Risk Engine** (`risk/`): Core quantitative models for risk metrics and alert generation
-- **Caching Layer**: Redis-backed distributed cache with configurable TTLs for performance optimization
-- **Charting System** (`charts/`): Specialized visualization modules for risk metrics, performance curves, and market data
+- **Risk metrics**: annualised volatility, 1-day 95% VaR (historical and Monte Carlo), beta, Sharpe ratio, max drawdown and Jensen's alpha against the Nifty 50, all using your actual position weights
+- **RiskLens Score**: a 0–100 summary built from five equally weighted parts (volatility, VaR, beta, max drawdown and diversification)
+- **Groww import**: upload a CSV or Excel export; trades are matched FIFO to work out average cost, realised P&L and unrealised P&L
+- **Stress tests**: replays your current weights through the 2008 crisis, the 2020 COVID crash and other past selloffs
+- **Volatility forecast**: GARCH(1,1) per stock and for the whole portfolio, 5 days ahead
+- **News sentiment**: Google News headlines scored with FinBERT, with a keyword fallback if the model can't load
+- **Alerts**: flags a stock when its news is negative *and* its GARCH forecast is running above last month's realised volatility
+- **Optimiser**: max-Sharpe or minimum-variance weights (long only), with the efficient frontier plotted from 5,000 random portfolios
+- **Live prices**: Alpha Vantage quotes during market hours (paced for the free tier), yfinance closing prices otherwise
 
-## Technology Stack
-
-- **Backend Framework**: FastAPI (Python 3.8+)
-- **Frontend Framework**: Streamlit
-- **Caching**: Redis (via Docker)
-- **Data Fetching**: Alpha Vantage API
-- **Testing**: pytest with coverage reporting
-- **Containerization**: Docker & Docker Compose
-- **Quantitative Libraries**: NumPy, Pandas, SciPy (for statistical analysis)
-
-## Architecture
-
-### Backend (`api/`)
-
-**Main Components:**
-- `main.py`: FastAPI application entry point with middleware and route registration
-- `models.py`: Pydantic data models for request/response validation
-- `routers/`:
-  - `analyse.py`: Portfolio risk analysis endpoints
-  - `prices.py`: Market data and pricing endpoints
-  - `upload.py`: CSV file upload and portfolio parsing endpoints
-  - `alpha.py`: Alpha Vantage API integration
-- `services/`:
-  - `metrics.py`: Risk metric calculations (volatility, correlation, VaR, Sharpe ratio, etc.)
-  - `data.py`: Portfolio data management and retrieval
-  - `parser.py`: CSV parsing and data validation
-- `cache/`: Redis client with connection pooling and error handling
-
-### Frontend (`frontend/`)
-
-Streamlit-based single-page application serving as HTTP client to the backend API. Provides:
-- Portfolio upload and management
-- Risk metric visualization
-- Real-time price monitoring
-- Interactive charting and scenario analysis
-
-### Data Layer (`data/`)
-
-- `fetcher.py`: Market data retrieval from Alpha Vantage API
-- `csv_parser.py`: Portfolio CSV ingestion and validation
-- `sentiment.py`: Sentiment analysis for holdings
-
-### Risk Engine (`risk/`)
-
-- `metrics.py`: Portfolio risk calculations (volatility, beta, correlation matrix, VaR, ES, etc.)
-- `alerts.py`: Risk threshold monitoring and alert generation
-
-### Visualization (`charts/`)
-
-Specialized charting modules:
-- `alpha_chart.py`: Alpha decomposition visualization
-- `equity_curve.py`: Cumulative returns curves
-- `frontier_chart.py`: Efficient frontier analysis
-- `garch_chart.py`: GARCH volatility modeling
-- `monte_carlo_chart.py`: Monte Carlo simulation results
-- `sentiment_chart.py`: Sentiment score distribution
-- `stress_chart.py`: Stress test scenario results
-- `volatility_bar.py`: Volatility comparison charts
-
-## Project Structure
+## How it's built
 
 ```
-risklens/
-├── api/                          # FastAPI backend
-│   ├── main.py
-│   ├── models.py
-│   ├── routers/                  # API route handlers
-│   ├── services/                 # Business logic
-│   ├── cache/                    # Redis integration
-│   ├── requirements.txt
-│   └── Dockerfile
-├── frontend/                     # Streamlit UI
-│   ├── app.py
-│   ├── requirements.txt
-│   └── Dockerfile
-├── data/                         # Data layer
-│   ├── fetcher.py
-│   ├── csv_parser.py
-│   └── sentiment.py
-├── risk/                         # Risk engine
-│   ├── metrics.py
-│   └── alerts.py
-├── charts/                       # Visualization modules
-├── tests/                        # pytest test suite
-├── utils/                        # Helper utilities
-├── docker-compose.yml
-├── pytest.ini
-└── requirements.txt
+app.py              Streamlit dashboard (the main app; calls the Python modules directly)
+risk/metrics.py     Risk engine: VaR, beta, GARCH, optimiser, stress tests, score
+data/               yfinance + Alpha Vantage fetcher, Groww parser, news + sentiment
+charts/             Plotly charts used by the dashboard
+utils/helpers.py    Market settings (India / US) and Groww name → ticker mapping
+api/                FastAPI service exposing the same engine over REST, with Redis caching
+frontend/           Small Streamlit client that talks to the API
+tests/              pytest suite (runs offline)
+scripts/            Benchmark script
 ```
 
-## Installation & Setup
+The dashboard and the API share the same risk engine (`risk/`, `data/`, `utils/`), so they compute identical numbers. The full-featured dashboard is `app.py`. The API is a separate service for anyone who wants the analysis over HTTP.
 
-### Prerequisites
+## Running it locally
 
-- Docker & Docker Compose
-- Python 3.8+
-- Alpha Vantage API key (free tier available)
-
-### Local Development Setup
-
-1. Clone the repository and navigate to project root
-2. Create environment file:
-   ```bash
-   cp .env.example .env
-   ```
-3. Configure Alpha Vantage API key in `.env`:
-   ```
-   ALPHA_VANTAGE_API_KEY=your_api_key_here
-   ```
-
-### Running with Docker Compose
-
-Start all services from project root:
+Python 3.11+ recommended.
 
 ```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+cp .env.example .env          # add your Alpha Vantage key (optional)
+streamlit run app.py          # http://localhost:8501
+```
+
+Without an Alpha Vantage key, everything still works using yfinance closing prices. If `torch`/`transformers` don't install, sentiment falls back to keyword scoring.
+
+### The API on its own
+
+```bash
+cd api
+uvicorn main:app --reload     # http://localhost:8000/docs
+```
+
+Redis is optional when running like this. Without it, nothing is cached.
+
+### API + Redis + thin frontend with Docker
+
+```bash
+cp .env.example .env
 docker compose up --build
 ```
 
-Services will be available at:
-- **FastAPI Backend**: http://localhost:8000
-- **API Documentation**: http://localhost:8000/docs
-- **Streamlit Frontend**: http://localhost:8501
-- **Redis**: localhost:6379
+- API: http://localhost:8000/docs
+- Frontend: http://localhost:8502 (8502 so it doesn't clash with the main app on 8501)
+- Redis: localhost:6379
 
-## API Specification
+The API image leaves out `torch`/`transformers` to stay small, so `/v1/portfolio/sentiment` uses keyword scoring there.
 
-### Core Endpoints
+## API
 
-#### Portfolio Analysis
-```
-POST /analyse
-```
-Compute risk metrics for a portfolio.
-
-**Request**: `PortfolioRequest` object with holdings and weights
-**Response**: `RiskReport` containing volatility, correlation matrix, Value-at-Risk, Sharpe ratio, and other metrics
-
-#### CSV Upload
-```
-POST /upload-csv
-```
-Upload and parse portfolio CSV file.
-
-**Request**: Multipart form data with CSV file
-**Response**: `RiskReport` with parsed holdings analysis
-
-#### Market Data
-```
-GET /live-price/{ticker}
-GET /prices/{ticker}/{start_date}/{end_date}
-```
-Retrieve current and historical price data.
-
-**Response**: Price data with source attribution
-
-#### Health Check
-```
-GET /health
-```
-Verify API and Redis service health.
-
-**Response**: Service status and Redis connectivity status
-
-## Caching Strategy
-
-Redis distributed cache with intelligent TTL management:
-
-| Key Pattern | Data | TTL |
+| Method | Path | What it does |
 |---|---|---|
-| `prices:{ticker}:{start}:{end}` | Historical price series | 6 hours |
-| `live:{ticker}` | Current market prices | 60 seconds |
-| `risk:{portfolio_hash}` | Computed risk report | 30 minutes |
+| GET | `/health` | Service and Redis status |
+| POST | `/analyse` | Full risk report for a list of holdings |
+| POST | `/upload-csv` | Same report from a Groww CSV |
+| GET | `/live-price/{ticker}` | Live quote in market hours, last close otherwise |
+| POST | `/v1/portfolio/alpha` | Jensen's alpha, beta and information ratio for given tickers and weights |
+| POST | `/v1/portfolio/sentiment` | News sentiment per ticker |
 
-**Resilience**: API gracefully degrades if Redis is unavailable, falling back to direct computation without service interruption.
+Example:
 
-## Testing
+```bash
+curl -X POST localhost:8000/analyse -H 'content-type: application/json' -d '{
+  "holdings": [
+    {"ticker": "RELIANCE.NS", "quantity": 10, "buy_price": 2400, "buy_date": "2023-01-10"},
+    {"ticker": "TCS.NS", "quantity": 5, "buy_price": 3300, "buy_date": "2023-03-01"}
+  ]
+}'
+```
 
-Run test suite:
+**Caching (Redis):** price history for 6 hours, live quotes for 60 seconds, full risk reports for 30 minutes. If Redis is down, the API carries on without a cache.
+
+## Methodology notes
+
+- **Weights** come from the cost of each position (quantity × buy price).
+- **Historical VaR** is the 5th percentile of daily weighted portfolio returns over the window (3 years by default, or from your first buy date).
+- **Monte Carlo VaR** draws 10,000 scenarios from a multivariate normal fitted to the historical means and covariances. For multi-day horizons the mean and covariance are scaled by the number of days. Real returns have fatter tails than a normal distribution, so this can understate extreme losses.
+- **Max drawdown** is measured on portfolio *returns*, so buying or selling shares doesn't show up as a gain or a loss.
+- **Beta** is the sample covariance with the benchmark divided by the benchmark's sample variance.
+- **Volatility alert**: the average 5-day GARCH forecast must be at least 20% above the last 21 trading days' realised volatility and above the long-run level. The second condition avoids false alarms after a quiet month, when GARCH forecasts naturally drift back up. The 20% and 21-day settings are heuristics, set in `risk/metrics.py`.
+- **RiskLens Score**: each of the five parts scores 0–20 using fixed thresholds, and the parts are weighted equally. The weights are a simple, transparent starting point, not calibrated against outcomes.
+
+## Tests
 
 ```bash
 pytest
+pytest --cov=risk --cov=data --cov=api --cov=utils --cov-report=term
 ```
 
-Generate coverage report:
+176 tests run fully offline in about 5 seconds (network access is blocked inside the test run, and market data is mocked). Coverage of `risk/`, `data/`, `api/` and `utils/` is 82%. The Streamlit UI code in `app.py` and `charts/` isn't unit tested.
 
-```bash
-pytest --cov=api --cov=data --cov=risk htmlcov/
-```
+## Performance
 
-Coverage reports are generated in `htmlcov/` directory.
+`python scripts/benchmark.py` times the main computations on synthetic data. On a 2-core cloud VM:
 
-## Key Features
+- Monte Carlo VaR (10,000 simulations, 3 years of data): about 4 ms for 4 stocks, 8 ms for 25
+- `POST /analyse` with market data mocked: about 16 ms, or 4 ms from the Redis cache
 
-- **Real-time Risk Metrics**: Compute portfolio volatility, correlation, VaR, CVaR
-- **Scenario Analysis**: Stress test portfolios against historical market scenarios
-- **Monte Carlo Simulation**: Generate probabilistic return distributions
-- **Efficient Frontier**: Calculate optimal portfolio allocations
-- **Performance Attribution**: Alpha/beta decomposition and contribution analysis
-- **Sentiment Integration**: Market sentiment scoring for holdings
-- **CSV Portfolio Import**: Bulk upload and parsing of portfolio holdings
-- **Interactive Dashboards**: Real-time visualization of metrics and alerts
-- **Fault Tolerance**: Graceful degradation with caching layer fallback
-
-## Development Workflow
-
-- Backend changes require API restart: `docker compose restart api`
-- Frontend auto-reloads on file changes
-- Add dependencies to respective `requirements.txt` and rebuild: `docker compose up --build`
-- Run tests locally: `pytest` (requires local environment setup)
-
-## Production Deployment
-
-For production deployment:
-- Set `ALPHA_VANTAGE_API_KEY` via secrets management system
-- Configure Redis with persistence and replication
-- Use environment-specific `.env` files
-- Enable API rate limiting and authentication
-- Set up monitoring and alerting on service health endpoints
+Real requests also include the yfinance download, which depends on your network.
