@@ -149,10 +149,10 @@ def test_get_combined_signal_empty_when_no_overlap():
     garch = {
         "per_stock": {
             "RELIANCE.NS": {
-                "vol_trend": "stable"
+                "vol_signal": "normal"
             },
             "TCS.NS": {
-                "vol_trend": "decreasing"
+                "vol_signal": "subdued"
             }
         }
     }
@@ -161,7 +161,7 @@ def test_get_combined_signal_empty_when_no_overlap():
 
 
 def test_get_combined_signal_fires_when_both_negative():
-    """Alert when negative sentiment + increasing volatility."""
+    """Alert when negative sentiment + elevated forecast volatility."""
     sentiment = {
         "per_stock": {
             "INFY.NS": {
@@ -172,7 +172,9 @@ def test_get_combined_signal_fires_when_both_negative():
     garch = {
         "per_stock": {
             "INFY.NS": {
-                "vol_trend": "increasing"
+                "vol_signal": "elevated",
+                "forecast_avg_vol": 0.32,
+                "recent_realised_vol": 0.22,
             }
         }
     }
@@ -203,7 +205,7 @@ def test_get_combined_signal_each_item_is_string():
     garch = {
         "per_stock": {
             "TEST.NS": {
-                "vol_trend": "increasing"
+                "vol_signal": "elevated"
             }
         }
     }
@@ -237,10 +239,33 @@ def test_get_combined_signal_handles_missing_stock_in_sentiment():
     garch = {
         "per_stock": {
             "MISSING.NS": {
-                "vol_trend": "increasing"
+                "vol_signal": "elevated"
             }
         }
     }
     result = get_combined_signal(sentiment, garch)
     # Should not raise error, may return empty or skip
     assert isinstance(result, list)
+
+
+def test_get_combined_signal_ignores_rising_path_without_elevated_level():
+    """A rising forecast path alone (GARCH mean reversion after a calm spell) is not an alert."""
+    sentiment = {"per_stock": {"INFY.NS": {"overall_label": "negative"}}}
+    garch = {"per_stock": {"INFY.NS": {"vol_trend": "increasing", "vol_signal": "normal"}}}
+    assert get_combined_signal(sentiment, garch) == []
+
+
+def test_get_combined_signal_needs_negative_sentiment():
+    sentiment = {"per_stock": {"INFY.NS": {"overall_label": "positive"}}}
+    garch = {"per_stock": {"INFY.NS": {"vol_signal": "elevated"}}}
+    assert get_combined_signal(sentiment, garch) == []
+
+
+def test_get_combined_signal_message_includes_numbers():
+    sentiment = {"per_stock": {"INFY.NS": {"overall_label": "negative"}}}
+    garch = {"per_stock": {"INFY": {
+        "vol_signal": "elevated", "forecast_avg_vol": 0.32, "recent_realised_vol": 0.22,
+    }}}
+    alerts = get_combined_signal(sentiment, garch)
+    assert len(alerts) == 1
+    assert "32.0%" in alerts[0] and "22.0%" in alerts[0]

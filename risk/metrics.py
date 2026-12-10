@@ -16,6 +16,10 @@ warnings.filterwarnings("ignore")
 BENCHMARK_TICKER = "^NSEI"
 TRADING_DAYS = 252
 
+# Volatility alert settings (heuristics, not calibrated).
+REALISED_VOL_WINDOW = 21  # about one trading month
+ELEVATED_VOL_RATIO = 1.2  # forecast must be 20% above recent realised volatility
+
 
 def _fmt_no_round(value: float) -> str:
 	"""Format float text to two decimals for user-facing captions."""
@@ -1012,6 +1016,19 @@ def forecast_volatility(returns_series, ticker, horizon=5):
 		day_1 = float(annualised_vol[0]) if annualised_vol.size > 0 else float("nan")
 		day_5 = float(annualised_vol[min(4, annualised_vol.size - 1)]) if annualised_vol.size > 0 else float("nan")
 		current_vol = float(series.std() * np.sqrt(TRADING_DAYS))
+		recent_vol = float(series.tail(REALISED_VOL_WINDOW).std() * np.sqrt(TRADING_DAYS))
+		forecast_avg = float(np.mean(annualised_vol)) if annualised_vol.size > 0 else float("nan")
+
+		# Alert signal: is volatility picking up compared with what we've just seen?
+		# The forecast must beat recent (1-month) realised volatility by ELEVATED_VOL_RATIO
+		# AND sit above the long-run level. The second check stops a false alarm after a
+		# calm month, when GARCH simply drifts back up towards its long-run average.
+		if forecast_avg >= recent_vol * ELEVATED_VOL_RATIO and forecast_avg > current_vol:
+			vol_signal = "elevated"
+		elif forecast_avg <= recent_vol / ELEVATED_VOL_RATIO:
+			vol_signal = "subdued"
+		else:
+			vol_signal = "normal"
 
 		if day_5 > day_1 * 1.05:
 			trend = "increasing"
@@ -1032,6 +1049,9 @@ def forecast_volatility(returns_series, ticker, horizon=5):
 			"day_1_forecast": day_1,
 			"day_5_forecast": day_5,
 			"vol_trend": trend,
+			"recent_realised_vol": recent_vol,
+			"forecast_avg_vol": forecast_avg,
+			"vol_signal": vol_signal,
 			"alpha": alpha,
 			"beta": beta,
 			"persistence": persistence,
@@ -1092,7 +1112,7 @@ def get_garch_plain_english(forecast_dict):
 		text = (
 			"Volatility is forecasted to INCREASE over the next "
 			"5 days — from "
-			f"{current_vol * 100:.1f}% to "
+			f"{day_1_forecast * 100:.1f}% to "
 			f"{day_5_forecast * 100:.1f}% annualised. Expect larger "
 			"price swings than usual."
 		)
@@ -1100,7 +1120,7 @@ def get_garch_plain_english(forecast_dict):
 		text = (
 			"Volatility is forecasted to DECREASE over the next "
 			"5 days — from "
-			f"{current_vol * 100:.1f}% to "
+			f"{day_1_forecast * 100:.1f}% to "
 			f"{day_5_forecast * 100:.1f}% annualised. Price movements "
 			"should calm down."
 		)
